@@ -14,11 +14,11 @@
 
   /* ---------- hero: slide through the making of the bracket ---------- */
   const STAGES = [
-    ["Cut", "Plates and bosses cut to profile, laid out for fit-up."],
-    ["Weld", "Fitted together and welded into one heavy sub-assembly."],
-    ["Mill", "Boss faces milled flat and square to the pin line."],
-    ["Drill", "Mounting holes drilled through the base plate."],
-    ["Bore", "Pin bores finished through both walls, then the pins go in."]
+    ["Cut", "Plates and bosses, cut to profile and laid out on the bench."],
+    ["Weld", "Fitted up and welded, ready for the crane."],
+    ["Mill", "Boss faces milled. The table turns to bring the second side round."],
+    ["Drill", "Eight mounting holes drilled through the base."],
+    ["Bore", "Pin holes bored through both walls, then the pins go in."]
   ];
   $("ticks").innerHTML = STAGES.map((s, i) => `<button type="button" data-i="${i}">${s[0]}</button>`).join("");
   let stageNow = -1;
@@ -26,13 +26,15 @@
     $("stage").value = t; fill($("stage"));
     const i = t >= 4 ? 4 : Math.min(4, Math.ceil(t - .02));
     if (i !== stageNow) {
-      stageNow = i; $("stagesay").textContent = STAGES[i][1];
+      stageNow = i;
       [...$("ticks").children].forEach((b, k) => b.setAttribute("aria-pressed", k === i));
       $("stage").setAttribute("aria-valuetext", STAGES[i][0]);
     }
-    $("play").classList.toggle("on", !!playing); $("play").textContent = playing ? "Pause" : "Watch it being made";
+    const say = t > 1.02 && t < 1.24 ? "The crane lifts it across to the machine table." : STAGES[i][1];
+    if ($("stagesay").textContent !== say) $("stagesay").textContent = say;
+    $("play").classList.toggle("on", !!playing); $("play").setAttribute("aria-label", playing ? "Pause" : "Play the steps");
   };
-  const hero = SCENES && SCENES.hero($("hero"), showStage);
+  const hero = SCENES && SCENES.hero($("hero"), $("slot"), showStage);
   if (hero) {
     if (saved.stage != null) hero.set(saved.stage);
     let asked = saved.stage != null;

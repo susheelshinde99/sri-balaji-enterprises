@@ -20,7 +20,7 @@ const SCENES = (() => {
     const glow = new T.MeshBasicMaterial({ color: 0xffffff });
     return {
       raw: mat(0x4a5157, .55, .5), bright: mat(0xf4f6f7, .3, .7, { side: T.DoubleSide }), hot, glow,
-      weld: mat(0xb9bec1, .32, .9), tool: mat(0x8d9499, .25, .95), insert: mat(0x2450e0, .35, .2),
+      weld: mat(0xb9bec1, .32, .9), quill: mat(0x8b9296, .5, .45), tool: mat(0x8d9499, .25, .95), insert: mat(0x2450e0, .35, .2),
       paint: mat(0xe99d06, .48, .05), body: mat(0xf0f1ec, .5, .06), dark: mat(0x2c3236, .6, .25),
       steel: mat(0xc6cbcd, .3, .85), slot: mat(0x4b5257, .6, .5), bad: mat(0xd33a22, .5, .05),
       screen: mat(0x2f62f0, .4, .1), glass: mat(0x9fc0cc, .1, .1, { transparent: true, opacity: .28, depthWrite: false })
@@ -51,7 +51,10 @@ const SCENES = (() => {
     g.translate(0, 0, b);
     return mesh(g, m, parent);
   };
-  const hole = (shape, x, y, r) => { const p = new T.Path(); p.absarc(x, y, r, 0, PI * 2, true); shape.holes.push(p); return shape; };
+  /* circles from points, without a doubled end point, which would leave a spike in the bevel */
+  const ringPoints = (x, y, r, turn) => Array.from({ length: 56 }, (_, i) => new T.Vector2(x + Math.cos(turn * i / 28 * PI) * r, y + Math.sin(turn * i / 28 * PI) * r));
+  const hole = (shape, x, y, r) => { shape.holes.push(new T.Path(ringPoints(x, y, r, -1))); return shape; };
+  const round = r => new T.Shape(ringPoints(0, 0, r, 1));
   const roundRect = (w, h, r) => {
     const s = new T.Shape(), x = w / 2, y = h / 2;
     s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.absarc(x - r, -y + r, r, -PI / 2, 0);
@@ -100,8 +103,9 @@ const SCENES = (() => {
     scene.add(sun, sun.target);
     const floor = new T.Mesh(new T.PlaneGeometry(400, 400), new T.ShadowMaterial({ opacity: .3 }));
     floor.rotation.x = -PI / 2; floor.receiveShadow = true; scene.add(floor);
+    const dropFloor = () => scene.remove(floor);
 
-    const v = { scene, canvas, yaw, pitch, dirty: true, tick: null, touched: false, centre: new T.Vector3(), radius: 6 };
+    const v = { dropFloor, scene, canvas, yaw, pitch, dirty: true, tick: null, touched: false, centre: new T.Vector3(), radius: 6 };
     const right = new T.Vector3(), up = new T.Vector3(), back = new T.Vector3(), aim = new T.Vector3(), corner = new T.Vector3();
     /* with a box set, centre it on screen and step back until all eight corners are in view */
     const fitBox = (th, tv) => {
@@ -119,9 +123,24 @@ const SCENES = (() => {
       aim.addScaledVector(right, sx).addScaledVector(up, sy);
       cam.position.copy(aim).addScaledVector(back, dist * 1.07); cam.lookAt(aim);
     };
+    /* The scene fills the whole canvas. Its subject is sized and centred on one element of the page (the slot),
+       and the far edge of the table is held just below the text, so words never sit on the table. */
+    const fitSlot = th => {
+      const c = canvas.getBoundingClientRect(), s = v.slot.getBoundingClientRect(), H = c.height;
+      if (!c.width || !s.width) return;
+      const edge = Math.max(s.top - c.top + s.height * .46, v.above.getBoundingClientRect().bottom - c.top + 22);
+      const scale = Math.min(s.width / 9.7, (edge - 8) / 3, (H - edge) / 2.35) * 3.75 / v.radius, dist = H / 2 / (th * scale);
+      back.set(Math.sin(v.yaw) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(v.yaw) * Math.cos(v.pitch));
+      right.set(Math.cos(v.yaw), 0, -Math.sin(v.yaw)); up.crossVectors(back, right);
+      corner.set(0, v.edge[0], v.edge[1]).sub(v.centre);
+      const y = H / 2 - corner.dot(up) / (dist - corner.dot(back)) * H / 2 / th;
+      cam.position.copy(v.centre).addScaledVector(back, dist); cam.lookAt(v.centre);
+      cam.setViewOffset(c.width, H, c.left + c.width / 2 - s.left - s.width / 2, y - edge, c.width, H);
+    };
     const place = () => {
       const half = cam.fov * PI / 360, side = Math.atan(Math.tan(half) * cam.aspect);
       if (v.box) return fitBox(Math.tan(side), Math.tan(half));
+      if (v.slot) return fitSlot(Math.tan(half));
       const dist = v.radius / Math.sin(Math.min(half, side));
       cam.position.set(Math.sin(v.yaw) * Math.cos(v.pitch), Math.sin(v.pitch), Math.cos(v.yaw) * Math.cos(v.pitch)).multiplyScalar(dist).add(v.centre);
       cam.lookAt(v.centre);
@@ -135,19 +154,19 @@ const SCENES = (() => {
       v.dirty = true;
     };
     const resize = () => {
-      const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
       if (!w || !h) return;
       r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); v.dirty = true;
     };
     const sizeWatch = new ResizeObserver(resize);
     sizeWatch.observe(canvas.parentElement); resize();
 
+    const orbit = (a, b) => { if (v.turn) v.turn(-a); else { v.yaw += a; v.pitch = clamp(v.pitch + b, minPitch, 1.35); } };
     let last = null;
     canvas.addEventListener("pointerdown", e => { last = [e.clientX, e.clientY]; v.touched = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add("held"); });
     canvas.addEventListener("pointermove", e => {
       if (!last) return;
-      v.yaw -= (e.clientX - last[0]) * .009;
-      v.pitch = clamp(v.pitch + (e.clientY - last[1]) * .006, minPitch, 1.35);
+      orbit((last[0] - e.clientX) * .009, (e.clientY - last[1]) * .006);
       last = [e.clientX, e.clientY]; v.dirty = true;
     });
     const drop = () => { last = null; canvas.classList.remove("held"); };
@@ -155,7 +174,8 @@ const SCENES = (() => {
     canvas.addEventListener("keydown", e => {
       const k = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, .1], ArrowDown: [0, -.1] }[e.key];
       if (!k) return;
-      e.preventDefault(); v.touched = true; v.yaw += k[0]; v.pitch = clamp(v.pitch + k[1], minPitch, 1.35); v.dirty = true;
+      if (v.turn && !k[0]) return;
+      e.preventDefault(); v.touched = true; orbit(k[0], k[1]); v.dirty = true;
     });
 
     let seen = true, before = 0;
@@ -175,7 +195,8 @@ const SCENES = (() => {
 
   /* ---------- bucket top bracket, with every stage of making it ---------- */
   function bracket(M, skin = M.raw) {
-    const g = new T.Group(), t = .36, earZ = 1.2, earT = .36, bossL = .42, R = .66, r = .37, px = 2.15, py = 1.8;
+    const station = new T.Group(), g = new T.Group(); station.add(g);
+    const t = .36, earZ = 1.2, earT = .36, bossL = .42, R = .66, r = .37, px = 2.15, py = 1.8, face = earZ + earT / 2 + bossL;
     const spots = [];
     for (const z of [2.1, -2.1]) for (const x of [-2.75, -.92, .92, 2.75]) spots.push([z > 0 ? x : -x, z]);
 
@@ -199,20 +220,17 @@ const SCENES = (() => {
     const sides = [1, -1].map(s => {
       const e = new T.Group(); g.add(e);
       plate(ear, earT, skin, e).position.set(0, t, s * earZ - earT / 2);
-      const face = s * (earZ + earT / 2 + bossL);
-      const bosses = new T.Group(); e.add(bosses);
-      const milled = [], bored = [], plugs = [];
-      for (const x of [-px, px]) {
-        const ring = new T.Shape(); ring.absarc(0, 0, R, 0, PI * 2); hole(ring, 0, 0, r);
-        plate(ring, bossL, skin, bosses).position.set(x, py + t, s > 0 ? earZ + earT / 2 : -earZ - earT / 2 - bossL);
-        const len = earT + bossL, mid = s * (earZ + bossL / 2);
-        plugs.push(cyl(r + .01, len - .01, skin, bosses, x, py + t, mid, "z"));
-        milled.push(op(disc(r, R - .03, M.bright, bosses, x, py + t, face + s * .006, s < 0), "mill"));
-        const cap = disc(0, r + .01, M.bright, bosses, x, py + t, face + s * .008, s < 0);
-        milled.push(cap); plugs.push(cap); cap.userData.cap = true;
-        bored.push(op(cyl(r - .006, len, M.bright, bosses, x, py + t, mid, "z", true), "bore"));
-      }
-      return { e, bosses, milled, bored, plugs, s, face };
+      const bosses = [-px, px].map(x => {
+        const b = new T.Group(), ring = hole(round(R), 0, 0, r); e.add(b);
+        plate(ring, bossL, skin, b).position.set(x, py + t, s > 0 ? earZ + earT / 2 : -face);
+        const mid = s * (earZ + bossL / 2), len = earT + bossL, cap = disc(0, r + .01, M.bright, b, x, py + t, s * (face + .008), s < 0);
+        return {
+          b, x, cap, cut: false, plug: cyl(r + .01, len - .01, skin, b, x, py + t, mid, "z"),
+          ring: op(disc(r, R - .03, M.bright, b, x, py + t, s * (face + .006), s < 0), "mill"),
+          bore: op(cyl(r - .006, len, M.bright, b, x, py + t, mid, "z", true), "bore")
+        };
+      });
+      return { e, bosses, s };
     });
     const rib = box(.34, 1.05, earZ * 2 - earT, skin, g, 0, t, 0);
 
@@ -225,7 +243,7 @@ const SCENES = (() => {
     run([2.6, t + .04, -w], [-2.6, t + .04, -w], 62);
     for (const x of [px, -px]) for (let i = 0; i <= 44; i++) { const a = i / 44 * PI * 2; beads.push([x + Math.cos(a) * (R + .03), py + t + Math.sin(a) * (R + .03), -w]); }
     for (const x of [.2, -.2]) { run([x, t + .04, earZ - earT / 2 - .02], [x, t + .04, -earZ + earT / 2 + .02], 26); run([x, t + 1, earZ - earT / 2 - .02], [x, t + .05, earZ - earT / 2 - .02], 14); }
-    const weld = new T.InstancedMesh(new T.SphereGeometry(.085, 10, 8), M.weld, beads.length), at = new T.Matrix4();
+    const weld = new T.InstancedMesh(new T.SphereGeometry(.075, 10, 8), M.weld, beads.length), at = new T.Matrix4();
     beads.forEach((b, i) => weld.setMatrixAt(i, at.makeTranslation(...b)));
     weld.castShadow = true; weld.frustumCulled = false; g.add(weld);
     const spark = new T.Mesh(new T.SphereGeometry(.13, 16, 12), M.glow), flash = new T.PointLight(0xbfd4ff, 0, 7, 2);
@@ -237,72 +255,111 @@ const SCENES = (() => {
       p.position.set(x, py + t, 0); return p;
     });
 
-    /* cutting tools */
-    const cutter = new T.Group(); g.add(cutter);
-    cyl(.82, .3, M.tool, cutter, 0, 0, .2, "z"); cyl(.42, 1.5, M.dark, cutter, 0, 0, 1.1, "z");
+    /* tools on real spindles, long enough to run out of the picture */
+    const cutter = new T.Group(); station.add(cutter);
+    cyl(.82, .3, M.tool, cutter, 0, 0, .2, "z"); cyl(.4, .8, M.tool, cutter, 0, 0, .75, "z"); cyl(.52, 26, M.quill, cutter, 0, 0, 14.3, "z"); cyl(.7, .3, M.dark, cutter, 0, 0, 1.3, "z");
     for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; mesh(new T.BoxGeometry(.18, .18, .16), M.insert, cutter, Math.cos(a) * .74, Math.sin(a) * .74, .06); }
-    const drill = new T.Group(); g.add(drill);
-    cyl(.18, 1.9, M.tool, drill, 0, 1.15, 0); cyl(.18, .2, M.tool, drill, 0, .1, 0, "y", false, .01); cyl(.4, .8, M.dark, drill, 0, 2.4, 0);
+    const drill = new T.Group(); station.add(drill);
+    cyl(.18, 1.9, M.tool, drill, 0, 1.15, 0); cyl(.18, .2, M.tool, drill, 0, .1, 0, "y", false, .01); cyl(.42, .9, M.dark, drill, 0, 2.5, 0, "y", false, .3); cyl(.52, 16, M.quill, drill, 0, 10.9, 0);
     const flute = new T.Mesh(new T.TorusGeometry(.17, .025, 6, 18), M.dark);
     for (let i = 0; i < 7; i++) { const f = flute.clone(); f.rotation.set(PI / 2 - .5, 0, 0); f.position.y = .35 + i * .25; drill.add(f); }
-    const bar = new T.Group(); g.add(bar);
-    cyl(.24, 5, M.tool, bar, 0, 0, 2.5, "z"); cyl(.6, 1, M.dark, bar, 0, 0, 5.2, "z"); mesh(new T.BoxGeometry(.16, .3, .16), M.insert, bar, 0, .24, .1);
+    const bar = new T.Group(); station.add(bar);
+    cyl(.24, 5, M.tool, bar, 0, 0, 2.5, "z"); cyl(.7, .3, M.dark, bar, 0, 0, 5, "z"); cyl(.52, 24, M.quill, bar, 0, 0, 17, "z"); mesh(new T.BoxGeometry(.16, .3, .16), M.insert, bar, 0, .24, .1);
 
-    /* t: 0 cut, 1 welded, 2 milled, 3 drilled, 4 bored */
-    const set = T4 => {
-      const u = clamp(T4), apart = 1 - ease(clamp(u / .42)), arc = clamp((u - .46) / .5);
-      sides.forEach(({ e, bosses, s }) => { e.position.set(0, apart * .5, s * apart * 1.7); bosses.position.z = s * apart * 1.25; });
-      rib.position.y = t + 1.05 / 2 + apart * 2.7;
-      base.position.y = 0;
-      const n = Math.floor(arc * beads.length); weld.count = n;
-      const lit = arc > 0 && arc < 1; spark.visible = lit; flash.intensity = lit ? 3 + Math.random() * 3 : 0;
-      if (lit) spark.position.set(...beads[Math.min(n, beads.length - 1)]);
+    /* n: 0 cut, 1 welded, 2 milled, 3 drilled, 4 bored */
+    const visit = (p, N) => { const k = Math.min(N - 1, Math.floor(p * N)), q = p * N - k; return [k, q, q < .4 ? ease(q / .4) : q > .62 ? 1 - ease((q - .62) / .38) : 1]; };
+    const set = n => {
+      /* on the bench: plates lie flat, then stand up and close together */
+      const u = clamp(n), apart = 1 - ease(clamp(u / .42)), arc = clamp((u - .46) / .5);
+      sides.forEach(({ e, bosses, s }) => {
+        e.rotation.x = -s * apart * PI / 2; e.position.set(0, -1.02 * apart, s * 5.9 * apart);
+        bosses.forEach(b => b.b.position.set(Math.sign(b.x) * 1.95 * apart, -.5 * apart, -s * earT * apart));
+      });
+      rib.rotation.z = apart * PI / 2; rib.position.set(4.6 * apart, mix(t + .525, .17, apart), 0);
+      const count = Math.floor(arc * beads.length), lit = arc > 0 && arc < 1; weld.count = count;
+      spark.visible = lit; flash.intensity = lit ? 3 + Math.random() * 3 : 0;
+      if (lit) spark.position.set(...beads[Math.min(count, beads.length - 1)]);
 
-      const m = clamp(T4 - 1), dr = clamp(T4 - 2), bo = clamp(T4 - 3);
-      const visit = (p, N) => { const k = Math.min(N - 1, Math.floor(p * N)), q = p * N - k; return [k, q, q < .4 ? ease(q / .4) : q > .62 ? 1 - ease((q - .62) / .38) : 1]; };
-      { const [k, q, deep] = visit(m, 4), s = k < 2 ? 1 : -1, x = [-px, px, px, -px][k], sd = sides[k < 2 ? 0 : 1];
-        const live = m > 0 && m < 1; cutter.visible = live;
-        if (live) { const slide = q < .4 ? 0 : (q - .4) * .5; cutter.position.set(x + slide, py + t, sd.face + s * (1 - deep) * 2.2); cutter.rotation.set(0, s > 0 ? 0 : PI, m * 90 * s); }
-        const done = j => m >= 1 || m * 4 > j + .5, order = [0, 1, 3, 2];
-        sides.forEach((sd, si) => sd.milled.forEach((f, i) => { const j = order.indexOf(si * 2 + (i >> 1)); f.userData.cut = done(j); })); }
-      { const [k, , deep] = visit(dr, 8), live = dr > 0 && dr < 1; drill.visible = live;
-        if (live) { drill.position.set(spots[k][0], t + 1.6 - deep * 2, spots[k][1]); drill.rotation.y = dr * 160; }
-        drilled.forEach((d, i) => { const ok = dr >= 1 || dr * 8 > i + .45; d.plug.visible = !ok; d.skin.visible = d.rim.visible = ok; }); }
-      { const p = clamp(bo / .78), [k, q] = visit(p, 2), live = bo > 0 && p < 1; bar.visible = live;
-        const depth = q < .6 ? q / .6 : 1 - (q - .6) / .4;
-        if (live) { bar.position.set([-px, px][k], py + t, mix(3.6, -2.3, ease(depth))); bar.rotation.z = p * 120; }
-        const tip = mix(3.6, -2.3, ease(clamp(q / .6)));
-        sides.forEach(sd => [0, 1].forEach(i => {
-          const ok = p >= 1 || k > i || (k === i && live && tip < sd.s * 1.2);
-          sd.bored[i].visible = ok; sd.plugs[i * 2].visible = !ok;
-          sd.milled[i * 2].visible = sd.milled[i * 2].userData.cut; sd.milled[i * 2 + 1].visible = sd.milled[i * 2 + 1].userData.cut && !ok;
-        }));
-        const slide = ease(clamp((bo - .8) / .2)); pins.forEach((p, i) => { p.visible = bo > .8; p.position.z = mix(4.4, 0, slide); }); }
-      return apart;
+      const move = clamp((n - 1) / .24), m = clamp((n - 1.26) / .74), dr = clamp((n - 2.16) / .84), bo = clamp(n - 3);
+      /* milling: two faces, half a turn of the table, the other two faces */
+      g.rotation.y = PI * (ease(clamp((m - .42) / .16)) + ease(clamp((n - 2) / .15)));
+      const half = m < .5 ? 0 : 1, [k, q, deep] = visit(half ? clamp((m - .58) / .42) : clamp(m / .42), 2);
+      cutter.visible = m > 0 && m < 1 && (m < .42 || m > .58);
+      if (cutter.visible) cutter.position.set([-px, px][k] + (q < .4 ? 0 : (q - .4) * .5), py + t, face + (1 - deep) * 2.2);
+      cutter.rotation.z = m * 90;
+      const cut = (i, j) => i === 0 ? m >= (j + .5) * .21 : m >= .58 + (j + .5) * .21;
+      sides.forEach((sd, i) => sd.bosses.forEach((b, j) => { b.cut = cut(i, i ? 1 - j : j); }));
+
+      const [h, , down] = visit(dr, 8); drill.visible = dr > 0 && dr < 1;
+      if (drill.visible) { drill.position.set(spots[h][0], t + 1.6 - down * 2, spots[h][1]); drill.rotation.y = dr * 160; }
+      drilled.forEach((d, i) => { const ok = dr >= 1 || dr * 8 > i + .45; d.plug.visible = !ok; d.skin.visible = d.rim.visible = ok; });
+
+      const p = clamp(bo / .78), [c, f] = visit(p, 2), live = bo > 0 && p < 1, tip = mix(3.6, -2.3, ease(clamp(f / .6)));
+      bar.visible = live;
+      if (live) { bar.position.set([-px, px][c], py + t, mix(3.6, -2.3, ease(f < .6 ? f / .6 : 1 - (f - .6) / .4))); bar.rotation.z = p * 120; }
+      sides.forEach(sd => sd.bosses.forEach((b, i) => {
+        const ok = p >= 1 || c > i || (c === i && live && tip < sd.s * 1.2);
+        b.bore.visible = ok; b.plug.visible = !ok; b.ring.visible = b.cut; b.cap.visible = b.cut && !ok;
+      }));
+      const slide = ease(clamp((bo - .8) / .2)); pins.forEach(p => { p.visible = bo > .8; p.position.z = mix(4.4, 0, slide); });
+      return { apart, move, busy: cutter.visible || drill.visible || live || (move > 0 && move < 1) || (m > .4 && m < .6) };
     };
-    return { group: g, set, pins };
+    return { group: station, part: g, set, pins };
   }
 
-  /* ---------- hero ---------- */
-  function hero(canvas, onStage) {
-    const v = view(canvas, { yaw: -.62, pitch: .42, sunAt: [-1.5, 2, .95] });
+  /* ---------- hero: welding bench, crane, machine table ---------- */
+  function hero(canvas, slot, onStage) {
+    const v = view(canvas, { yaw: 0, pitch: .17, sunAt: [-1.5, 2.2, 1.1] });
     if (!v) return null;
-    const M = palette(), b = bracket(M);
-    v.scene.add(b.group); v.frame(0, 1.25, 0, 4.25);
-    let t = 4, playing = false;
+    v.slot = slot; v.above = slot.previousElementSibling; v.edge = [0, -5.7]; v.dropFloor();
+    const M = palette(), b = bracket(M), rest = .72, W = 64;
+    const bedTop = mat(0xa9b0b3, .42, .55), benchTop = mat(0x6d7376, .6, .45), dark = mat(0x3a4145, .6, .4);
+    /* a slab wider than the screen, running out of the picture at the front */
+    const slab = (y, top) => { const s = new T.Group(); v.scene.add(s); mesh(new T.BoxGeometry(W, .4, 31.7), top, s, 0, y - .2, 10.15).castShadow = false; return s; };
+    const bench = slab(0, benchTop), bed = slab(-.62, bedTop);
+    const holes = new T.InstancedMesh(new T.CircleGeometry(.13, 18), dark, 31 * 9), put = new T.Matrix4(), flat = new T.Matrix4().makeRotationX(-PI / 2);
+    for (let i = 0; i < 31; i++) for (let j = 0; j < 9; j++) holes.setMatrixAt(i * 9 + j, put.makeTranslation((i - 15) * 2, .006, -4.4 + j * 2.1).multiply(flat));
+    bench.add(holes);
+    for (const z of [-3.9, -1.3, 1.3, 3.9, 6.5, 9.1]) box(W, .02, .34, dark, bed, 0, -.625, z);
+
+    /* round indexing table with T slots and four strap clamps */
+    const pallet = new T.Group(); v.scene.add(pallet);
+    mesh(new T.CylinderGeometry(4.55, 4.55, .5, 128), M.steel, pallet, 0, -.27, 0); mesh(new T.CylinderGeometry(4.75, 4.75, .22, 128), dark, pallet, 0, -.51, 0);
+    for (let i = 0; i < 4; i++) { const o = box(9, .012, .2, dark, pallet, 0, -.018, 0); o.rotation.y = i * PI / 4 + PI / 8; }
+    for (const x of [-1, 1]) for (const z of [-1.1, 1.1]) {
+      box(1.3, .2, .46, dark, pallet, x * 3.6, .37, z); box(.34, .37, .46, M.tool, pallet, x * 4.1, 0, z);
+      cyl(.1, .95, M.tool, pallet, x * 3.68, .47, z); cyl(.19, .17, M.tool, pallet, x * 3.68, .65, z);
+    }
+
+    /* crane: two slings to a hook, wire rope out of the picture */
+    const crane = new T.Group(); b.group.add(crane);
+    const rod = (a, c, r, m) => { const A = new T.Vector3(...a), d = new T.Vector3(...c).sub(A), o = cyl(r, d.length(), m, crane); o.position.copy(A).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()); };
+    for (const x of [-1.55, 1.55]) for (const z of [-1.2, 1.2]) rod([x, 2.25, z], [0, 5.3, 0], .055, M.dark);
+    box(.9, 1.1, .6, M.dark, crane, 0, 5.4, 0); for (const x of [-.22, .22]) cyl(.05, 18, M.dark, crane, x, 15.4, 0);
+
+    v.scene.add(b.group);
+    let n = 4, playing = false, spin = 0, busy = false;
+    const pose = () => {
+      const s = b.set(n), e = ease(s.move); busy = s.busy;
+      v.frame(0, mix(1.1, .8, s.apart), 0, mix(3.75, 5, s.apart));
+      v.edge[0] = mix(0, -.62, e); bench.position.x = -W * e; bed.position.x = pallet.position.x = W * (1 - e); bench.visible = e < 1; bed.visible = pallet.visible = e > 0;
+      b.group.position.y = 1.5 * Math.sin(PI * Math.min(1, s.move)); crane.visible = s.move > 0 && s.move < 1;
+      b.group.rotation.y = rest + spin; pallet.rotation.y = rest + spin + b.part.rotation.y;
+      v.dirty = true;
+    };
+    v.turn = a => { if (!busy) { spin += a; pose(); } };
     const api = {
-      get t() { return t; }, get playing() { return playing; }, v,
-      set(n) { t = clamp(n, 0, 4); v.radius = mix(4.25, 5.5, b.set(t)); v.dirty = true; onStage(t, playing); },
-      play() { if (t >= 3.99) t = 0; playing = true; api.set(t); },
-      stop() { playing = false; onStage(t, playing); }
+      get t() { return n; }, get playing() { return playing; }, v,
+      set(x) { n = clamp(x, 0, 4); pose(); onStage(n, playing); },
+      play() { if (n >= 3.99) n = 0; playing = true; api.set(n); },
+      stop() { playing = false; onStage(n, playing); }
     };
     v.tick = dt => {
+      if (busy || playing) { const home = Math.round(spin / PI / 2) * PI * 2, gap = home - spin; if (Math.abs(gap) > .001) { spin += gap * Math.min(1, dt * 8); pose(); } }
       if (playing) {
-        const whole = Math.floor(t);
-        t += dt * [.42, .3, .26, .34][Math.min(3, whole)];
-        if (!v.touched) v.yaw += dt * .16;
-        if (t >= 4) { t = 4; playing = false; }
-        api.set(t);
+        n += dt * [.36, .2, .22, .3][Math.min(3, Math.floor(n))];
+        if (n >= 4) { n = 4; playing = false; }
+        api.set(n);
       }
     };
     api.set(4);
@@ -324,7 +381,7 @@ const SCENES = (() => {
       plate(s, .55, M.paint, arm).position.z = -.275;
       for (const x of [-a, a]) {
         for (const k of [1, -1]) {
-          const ring = new T.Shape(); ring.absarc(0, 0, .82, 0, PI * 2); hole(ring, 0, 0, .5);
+          const ring = hole(round(.82), 0, 0, .5);
           plate(ring, .24, M.paint, arm).position.set(x, 0, k > 0 ? .275 : -.515);
           op(disc(.5, .79, M.bright, arm, x, 0, k * .522, k < 0), "mill");
         }

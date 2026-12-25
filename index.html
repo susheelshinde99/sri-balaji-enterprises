@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sri Balaji Enterprises</title>
-<meta name="claude:search" content="Website of Sri Balaji Enterprises (SBE), a heavy fabrication and machining shop in Chakan, Pune. Visitors watch an excavator bracket being made in 3D, enter a job size to see which machines it fits, move the machine axes, inspect parts and prepare a quote request by email. Excavator yellow, white and blue, with live 3D models. Also: company site, machine shop, job shop, boring, milling, drilling, VMC.">
+<meta name="claude:search" content="Website of Sri Balaji Enterprises (SBE), a heavy fabrication and machining shop in Chakan, Pune. Visitors watch an excavator bracket being welded, craned onto a machine table and machined in 3D, enter a job size to see which machines it fits, move the machine axes, inspect parts and prepare a quote request by email. Excavator yellow, white and blue, with live 3D models. Also: company site, machine shop, job shop, boring, milling, drilling, VMC.">
 <meta name="description" content="Plate cutting, bending, welding, milling, drilling and boring for excavator brackets, link arms, guards and plates. ISO 9001. Sri Balaji Enterprises, Balaji Industrial Area, Chakan, Pune 411501.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f7b21c">
@@ -37,19 +37,23 @@
 
 <main id="main">
 <section class="hero">
-  <div class="say">
-    <h1>Heavy fabrication and machining in Chakan, Pune</h1>
-    <p>Sri Balaji Enterprises fabricates heavy parts and machines them in the same shop: milling, drilling and boring for excavator brackets, link arms, guards and plates.</p>
-    <p class="go"><a class="btn" href="#quote">Request a quote</a><a class="btn line" href="#machines">Check if your job fits</a></p>
-  </div>
-  <div class="stage">
-    <canvas id="hero" tabindex="0" role="img" aria-label="3D model of an excavator bucket top bracket. Drag or use the arrow keys to turn it."></canvas>
-    <p class="nogl" hidden>This browser cannot show 3D graphics, so the bracket model is hidden. Everything else on the page works.</p>
+  <div class="scene">
+    <canvas id="hero" tabindex="0" role="img" aria-label="3D view of an excavator bucket bracket clamped on a machine table. Drag sideways or use the left and right arrow keys to turn the table."></canvas>
+    <div class="say">
+      <h1>We weld and machine heavy parts in Chakan,&nbsp;Pune</h1>
+      <p>Excavator brackets, link arms, track guards and side plates. We cut and weld the job, then mill, drill and bore it on our own machines.</p>
+      <p class="go"><a class="btn" href="#quote">Request a quote</a><a class="plain" href="#machines">See if your job fits</a></p>
+    </div>
+    <div class="slot" id="slot"></div>
+    <p class="nogl" hidden>This browser cannot show 3D graphics, so the bracket is hidden. Everything else on the page works.</p>
   </div>
   <div class="process">
-    <div class="caption"><button id="play" type="button">Watch it being made</button><p id="stagesay" aria-live="polite"></p></div>
-    <input id="stage" type="range" min="0" max="4" step="0.01" value="4" aria-label="Stage of making the bracket">
-    <div class="ticks" id="ticks"></div>
+    <button id="play" type="button" aria-label="Play the steps"></button>
+    <div class="steps">
+      <div class="ticks" id="ticks"></div>
+      <input id="stage" type="range" min="0" max="4" step="0.01" value="4" aria-label="Step in making the bracket">
+    </div>
+    <p id="stagesay" aria-live="polite"></p>
   </div>
 </section>
 
