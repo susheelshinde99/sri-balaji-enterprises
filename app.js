@@ -14,23 +14,26 @@
 
   /* ---------- hero: slide through the making of the bracket ---------- */
   const STAGES = [
-    ["Cut", "Plates and bosses cut to profile, laid out for fit-up."],
-    ["Weld", "Fitted together and welded into one heavy sub-assembly."],
-    ["Mill", "Boss faces milled flat and square to the pin line."],
-    ["Drill", "Mounting holes drilled through the base plate."],
-    ["Bore", "Pin bores finished through both walls, then the pins go in."]
+    ["Cut", "Plates and bosses cut to profile, laid out for fit-up"],
+    ["Weld", "Fitted together and welded into one sub-assembly"],
+    ["Mill", "Boss faces milled flat and square to the pin line"],
+    ["Drill", "Mounting holes drilled through the base plate"],
+    ["Bore", "Pin bores finished through both walls, pins fitted"]
   ];
-  $("ticks").innerHTML = STAGES.map((s, i) => `<button type="button" data-i="${i}">${s[0]}</button>`).join("");
+  /* marked like a steel rule: a long line at each stage, shorter ones between */
+  const marks = Array.from({ length: 41 }, (_, i) => `<line x1="${i * 2.5}%" x2="${i * 2.5}%" y2="${i % 10 ? i % 5 ? 6 : 10 : 16}"${i % 10 ? "" : ' class="long"'}/>`).join("");
+  $("ticks").innerHTML = `<svg aria-hidden="true">${marks}</svg>` + STAGES.map((s, i) => `<button type="button" data-i="${i}" style="--i:${i}">${s[0]}</button>`).join("");
+  const steps = [...$("ticks").querySelectorAll("button")];
   let stageNow = -1;
   const showStage = (t, playing) => {
     $("stage").value = t; fill($("stage"));
     const i = t >= 4 ? 4 : Math.min(4, Math.ceil(t - .02));
     if (i !== stageNow) {
       stageNow = i; $("stagesay").textContent = STAGES[i][1];
-      [...$("ticks").children].forEach((b, k) => b.setAttribute("aria-pressed", k === i));
+      steps.forEach((b, k) => b.setAttribute("aria-pressed", k === i));
       $("stage").setAttribute("aria-valuetext", STAGES[i][0]);
     }
-    $("play").classList.toggle("on", !!playing); $("play").textContent = playing ? "Pause" : "Watch it being made";
+    $("play").classList.toggle("on", !!playing); $("play").firstElementChild.textContent = playing ? "Pause" : "Watch it being made";
   };
   const hero = SCENES && SCENES.hero($("hero"), showStage);
   if (hero) {

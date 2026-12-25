@@ -173,8 +173,10 @@ const SCENES = (() => {
     return v;
   }
 
-  /* ---------- bucket top bracket, with every stage of making it ---------- */
-  function bracket(M, skin = M.raw) {
+  /* ---------- bucket top bracket, with every stage of making it ----------
+     fillet: draw the welds as rippled fillets in the corners instead of rows of beads */
+  function bracket(M, skin = M.raw, fillet = false) {
+    const faced = M.faced || M.bright;
     const g = new T.Group(), t = .36, earZ = 1.2, earT = .36, bossL = .42, R = .66, r = .37, px = 2.15, py = 1.8;
     const spots = [];
     for (const z of [2.1, -2.1]) for (const x of [-2.75, -.92, .92, 2.75]) spots.push([z > 0 ? x : -x, z]);
@@ -185,7 +187,7 @@ const SCENES = (() => {
     const drilled = spots.map(([x, z]) => ({
       plug: cyl(.2, t - .01, skin, g, x, t / 2, z),
       skin: op(cyl(.186, t, M.bright, g, x, t / 2, z, "y", true), "drill"),
-      rim: op((() => { const o = disc(.18, .27, M.bright, g, x, t + .006, z); o.rotation.x = -PI / 2; return o; })(), "drill")
+      rim: op((() => { const o = disc(.18, .27, faced, g, x, t + .006, z); o.rotation.x = -PI / 2; return o; })(), "drill")
     }));
 
     const ear = new T.Shape();
@@ -207,8 +209,8 @@ const SCENES = (() => {
         plate(ring, bossL, skin, bosses).position.set(x, py + t, s > 0 ? earZ + earT / 2 : -earZ - earT / 2 - bossL);
         const len = earT + bossL, mid = s * (earZ + bossL / 2);
         plugs.push(cyl(r + .01, len - .01, skin, bosses, x, py + t, mid, "z"));
-        milled.push(op(disc(r, R - .03, M.bright, bosses, x, py + t, face + s * .006, s < 0), "mill"));
-        const cap = disc(0, r + .01, M.bright, bosses, x, py + t, face + s * .008, s < 0);
+        milled.push(op(disc(r, R - .03, faced, bosses, x, py + t, face + s * .006, s < 0), "mill"));
+        const cap = disc(0, r + .01, faced, bosses, x, py + t, face + s * .008, s < 0);
         milled.push(cap); plugs.push(cap); cap.userData.cap = true;
         bored.push(op(cyl(r - .006, len, M.bright, bosses, x, py + t, mid, "z", true), "bore"));
       }
@@ -216,17 +218,25 @@ const SCENES = (() => {
     });
     const rib = box(.34, 1.05, earZ * 2 - earT, skin, g, 0, t, 0);
 
-    /* weld beads: a row of small overlapping drops */
-    const beads = [];
-    const run = (a, b, n) => { for (let i = 0; i <= n; i++) beads.push(a.map((v, k) => mix(v, b[k], i / n))); };
-    const w = earZ + earT / 2 + .03;
-    run([-2.6, t + .04, w], [2.6, t + .04, w], 62);
-    for (const x of [-px, px]) for (let i = 0; i <= 44; i++) { const a = i / 44 * PI * 2; beads.push([x + Math.cos(a) * (R + .03), py + t + Math.sin(a) * (R + .03), w]); }
-    run([2.6, t + .04, -w], [-2.6, t + .04, -w], 62);
-    for (const x of [px, -px]) for (let i = 0; i <= 44; i++) { const a = i / 44 * PI * 2; beads.push([x + Math.cos(a) * (R + .03), py + t + Math.sin(a) * (R + .03), -w]); }
+    /* weld beads: a row of small overlapping drops, or flattened ones set into the corner for a fillet */
+    const beads = [], along = [], off = fillet ? 0 : .03, lift = fillet ? 0 : .04, count = (len, n) => fillet ? Math.round(len / .055) : n;
+    const run = (a, b, n) => {
+      const way = new T.Vector3(...b).sub(new T.Vector3(...a)); n = count(way.length(), n); way.normalize();
+      for (let i = 0; i <= n; i++) { beads.push(a.map((v, k) => mix(v, b[k], i / n))); along.push(way); }
+    };
+    const w = earZ + earT / 2 + off;
+    const around = (x, z) => {
+      const n = count(PI * 2 * R, 44);
+      for (let i = 0; i <= n; i++) { const a = i / n * PI * 2; beads.push([x + Math.cos(a) * (R + off), py + t + Math.sin(a) * (R + off), z]); along.push(new T.Vector3(-Math.sin(a), Math.cos(a), 0)); }
+    };
+    run([-2.6, t + lift, w], [2.6, t + lift, w], 62);
+    for (const x of [-px, px]) around(x, w);
+    run([2.6, t + lift, -w], [-2.6, t + lift, -w], 62);
+    for (const x of [px, -px]) around(x, -w);
     for (const x of [.2, -.2]) { run([x, t + .04, earZ - earT / 2 - .02], [x, t + .04, -earZ + earT / 2 + .02], 26); run([x, t + 1, earZ - earT / 2 - .02], [x, t + .05, earZ - earT / 2 - .02], 14); }
-    const weld = new T.InstancedMesh(new T.SphereGeometry(.085, 10, 8), M.weld, beads.length), at = new T.Matrix4();
-    beads.forEach((b, i) => weld.setMatrixAt(i, at.makeTranslation(...b)));
+    const weld = new T.InstancedMesh(new T.SphereGeometry(fillet ? .125 : .085, fillet ? 16 : 10, fillet ? 12 : 8), M.weld, beads.length);
+    const at = new T.Matrix4(), turn = new T.Quaternion(), spot = new T.Vector3(), xAxis = new T.Vector3(1, 0, 0), squash = new T.Vector3(fillet ? .8 : 1, 1, 1);
+    beads.forEach((b, i) => weld.setMatrixAt(i, at.compose(spot.set(...b), fillet ? turn.setFromUnitVectors(xAxis, along[i]) : turn, squash)));
     weld.castShadow = true; weld.frustumCulled = false; g.add(weld);
     const spark = new T.Mesh(new T.SphereGeometry(.13, 16, 12), M.glow), flash = new T.PointLight(0xbfd4ff, 0, 7, 2);
     spark.add(flash); g.add(spark);
@@ -266,7 +276,7 @@ const SCENES = (() => {
         const done = j => m >= 1 || m * 4 > j + .5, order = [0, 1, 3, 2];
         sides.forEach((sd, si) => sd.milled.forEach((f, i) => { const j = order.indexOf(si * 2 + (i >> 1)); f.userData.cut = done(j); })); }
       { const [k, , deep] = visit(dr, 8), live = dr > 0 && dr < 1; drill.visible = live;
-        if (live) { drill.position.set(spots[k][0], t + 1.6 - deep * 2, spots[k][1]); drill.rotation.y = dr * 160; }
+        if (live) { drill.position.set(spots[k][0], t + 1.1 - deep * 1.5, spots[k][1]); drill.rotation.y = dr * 160; }
         drilled.forEach((d, i) => { const ok = dr >= 1 || dr * 8 > i + .45; d.plug.visible = !ok; d.skin.visible = d.rim.visible = ok; }); }
       { const p = clamp(bo / .78), [k, q] = visit(p, 2), live = bo > 0 && p < 1; bar.visible = live;
         const depth = q < .6 ? q / .6 : 1 - (q - .6) / .4;
@@ -284,15 +294,30 @@ const SCENES = (() => {
   }
 
   /* ---------- hero ---------- */
+  /* freshly faced steel: fine turning marks, and the light and dark fan they give */
+  function facedSteel() {
+    const c = document.createElement("canvas"), n = c.width = c.height = 512, x = c.getContext("2d");
+    x.fillStyle = "#c3c8ca"; x.fillRect(0, 0, n, n);
+    if (x.createConicGradient) {
+      const fan = x.createConicGradient(.6, n / 2, n / 2);
+      [0, .13, .27, .4, .5, .63, .77, .9, 1].forEach((p, i) => fan.addColorStop(p, i % 2 ? "rgba(70,76,80,.42)" : "rgba(255,255,255,.55)"));
+      x.fillStyle = fan; x.fillRect(0, 0, n, n);
+    }
+    for (let r = 4; r < n * .72; r += 5) { x.strokeStyle = r % 2 ? "rgba(40,46,50,.16)" : "rgba(255,255,255,.2)"; x.lineWidth = 1.6; x.beginPath(); x.arc(n / 2, n / 2, r, 0, PI * 2); x.stroke(); }
+    const map = new T.CanvasTexture(c); map.encoding = T.sRGBEncoding; map.anisotropy = 8;
+    return mat(0xffffff, .42, .45, { side: T.DoubleSide, map });
+  }
+
   function hero(canvas, onStage) {
-    const v = view(canvas, { yaw: -.62, pitch: .42, sunAt: [-1.5, 2, .95] });
+    const v = view(canvas, { yaw: -.62, pitch: .42, sunAt: [-1.9, 1.8, 1.3], sunlight: 1.7 });
     if (!v) return null;
-    const M = palette(), b = bracket(M);
+    const M = Object.assign(palette(), { raw: mat(0x4d545a, .58, .42), weld: mat(0x6f7579, .5, .6), bright: mat(0xd3d7d9, .36, .7, { side: T.DoubleSide }), faced: facedSteel() });
+    const b = bracket(M, M.raw, true);
     v.scene.add(b.group); v.frame(0, 1.25, 0, 4.25);
     let t = 4, playing = false;
     const api = {
       get t() { return t; }, get playing() { return playing; }, v,
-      set(n) { t = clamp(n, 0, 4); v.radius = mix(4.25, 5.5, b.set(t)); v.dirty = true; onStage(t, playing); },
+      set(n) { t = clamp(n, 0, 4); v.radius = mix(4.1, 5.5, b.set(t)); if (!v.touched) v.yaw = mix(-.42, -.72, t / 4); v.dirty = true; onStage(t, playing); },
       play() { if (t >= 3.99) t = 0; playing = true; api.set(t); },
       stop() { playing = false; onStage(t, playing); }
     };
@@ -300,7 +325,6 @@ const SCENES = (() => {
       if (playing) {
         const whole = Math.floor(t);
         t += dt * [.42, .3, .26, .34][Math.min(3, whole)];
-        if (!v.touched) v.yaw += dt * .16;
         if (t >= 4) { t = 4; playing = false; }
         api.set(t);
       }
