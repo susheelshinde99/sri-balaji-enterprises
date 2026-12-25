@@ -20,14 +20,17 @@
     ["Drill", "Eight mounting holes drilled through the base."],
     ["Bore", "Pin holes bored through both walls, then the pins go in."]
   ];
-  $("ticks").innerHTML = STAGES.map((s, i) => `<button type="button" data-i="${i}">${s[0]}</button>`).join("");
+  /* marked like a steel rule: a long line at each step, shorter ones between */
+  const marks = Array.from({ length: 41 }, (_, i) => `<line x1="${i * 2.5}%" x2="${i * 2.5}%" y1="16" y2="${i % 10 ? i % 5 ? 10 : 6 : 0}"${i % 10 ? "" : ' class="long"'}/>`).join("");
+  $("ticks").innerHTML = `<svg aria-hidden="true">${marks}</svg>` + STAGES.map((s, i) => `<button type="button" data-i="${i}" style="--i:${i}">${s[0]}</button>`).join("");
+  const steps = [...$("ticks").querySelectorAll("button")];
   let stageNow = -1;
   const showStage = (t, playing) => {
     $("stage").value = t; fill($("stage"));
     const i = t >= 4 ? 4 : Math.min(4, Math.ceil(t - .02));
     if (i !== stageNow) {
       stageNow = i;
-      [...$("ticks").children].forEach((b, k) => b.setAttribute("aria-pressed", k === i));
+      steps.forEach((b, k) => b.setAttribute("aria-pressed", k === i));
       $("stage").setAttribute("aria-valuetext", STAGES[i][0]);
     }
     const say = t > 1.02 && t < 1.24 ? "The crane lifts it across to the machine table." : STAGES[i][1];
