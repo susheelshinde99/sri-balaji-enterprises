@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sri-balaji-enterprises.netlify.app/sitemap.xml
